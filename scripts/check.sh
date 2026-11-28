@@ -85,13 +85,27 @@ check_production() {
 check_manual() {
   log "config.toml serves over HTTP with a self-signed certificate"
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
-    -subj /CN=localhost -keyout "$WORK/key.pem" -out "$WORK/cert.pem" 2>/dev/null
+    -subj /CN=localhost -addext subjectAltName=DNS:localhost \
+    -keyout "$WORK/key.pem" -out "$WORK/cert.pem" 2>/dev/null
   python3 scripts/relay_config.py local config.toml "$WORK" manual >"$WORK/manual.toml"
   start_relay --dev -c "$WORK/manual.toml"
   wait_for "http://$HTTP/healthz"
   curl -fsS "http://$HTTP/healthz" | grep -q '"status":"ok"' || die "/healthz is not ok"
   check_metrics_and_quic
+  check_quic_handshake
   stop_relay
+}
+
+# OpenSSL 3.2 and later can complete the QUIC address discovery handshake.
+check_quic_handshake() {
+  if ! openssl s_client -help 2>&1 | grep -q -- '-quic'; then
+    log "skipped the QUIC handshake: $(openssl version) has no QUIC client"
+    return 0
+  fi
+  openssl s_client -quic -alpn /iroh-qad/0 -connect "127.0.0.1:$QUIC_PORT" \
+    -servername localhost -CAfile "$WORK/cert.pem" -verify_return_error </dev/null 2>&1 |
+    grep -q '^ALPN protocol: /iroh-qad/0' || die "no QUIC handshake on UDP $QUIC_PORT"
+  log "QUIC address discovery handshake on UDP $QUIC_PORT"
 }
 
 main() {

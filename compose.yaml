@@ -1,29 +1,71 @@
-# Runs one relay. RELAY_CONFIG picks its config file: config.toml (relay.devlanes.run) when
+# One relay per server. RELAY_CONFIG picks the config: config.toml (relay.devlanes.run) when
 # unset, config.relay-2.toml on the second server (see .env.example).
+#
+# Needs net.ipv4.ip_unprivileged_port_start=80 on the host (host/60-iroh-relay.conf), so the
+# relay binds 80 and 443 without any capability.
 services:
   relay:
-    # n0's image for the iroh-relay 1.5.0 release, built from the release's musl binaries.
-    # The digest is the multi-arch index (linux/amd64 and linux/arm64). Keep the version
-    # equal to the iroh version devlanes pins.
+    # n0's image for iroh-relay 1.5.0: Alpine with the release's musl binary at /iroh-relay.
+    # The digest is the multi-arch index; the tag alone could be moved.
     image: n0computer/iroh-relay:v1.5.0@sha256:50a2f5697d8f69537037503c81b989be17eeb694dbb2d3fdfd5418c9a71c8ec6
     command: ["--config-path", "/etc/iroh-relay/config.toml"]
-    # QUIC address discovery answers with the source address the relay sees. Host
-    # networking keeps it the client's own; published ports can replace it with a Docker
-    # address, for example for IPv6 clients when the Docker network has no IPv6. It also
-    # keeps metrics_bind_addr (127.0.0.1:9090) on the server's own loopback.
+    # QUIC address discovery tells each client the source address the relay sees. Published
+    # ports can replace that address with a Docker one (the userland proxy does for IPv6 on
+    # an IPv4-only bridge), so the relay shares the host's network stack instead.
     network_mode: host
+    # The image runs as root; this UID owns only the certificate volume.
+    user: "65532:65532"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    # The relay writes only to cert_dir.
+    read_only: true
     volumes:
-      - ./${RELAY_CONFIG:-config.toml}:/etc/iroh-relay/config.toml:ro
-      # cert_dir: the ACME account key and the certificate with its private key.
+      - type: bind
+        source: ./${RELAY_CONFIG:-config.toml}
+        target: /etc/iroh-relay/config.toml
+        read_only: true
       - certs:/var/lib/iroh-relay/certs
+    depends_on:
+      certs-owner:
+        condition: service_completed_successfully
+    # Sized for a 1 vCPU, 1 GB server: memory leaves about 380 MB to the kernel, Docker and
+    # SSH, and CPU leaves a tenth of the core free so SSH answers under load.
+    mem_limit: 640m
+    cpus: 0.9
+    # tokio starts one worker per core plus blocking threads on demand; 256 is far above that.
+    pids_limit: 256
+    ulimits:
+      # One descriptor per relayed client connection: about 16,000 clients.
+      nofile: 16384
+    # The captive portal answer on port 80; the image has busybox wget and no curl.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/generate_204"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     restart: unless-stopped
-    # Logs hold client IP addresses and endpoint IDs when something fails, so they are
-    # capped instead of kept forever.
+    # Error lines name client IP addresses and endpoint IDs, so they are rotated, not kept.
     logging:
       driver: json-file
       options:
         max-size: 10m
         max-file: "3"
+
+  # A new named volume belongs to root. This hands it to the relay's UID once, with CHOWN as
+  # its only capability and no network, then exits before the relay starts.
+  certs-owner:
+    image: n0computer/iroh-relay:v1.5.0@sha256:50a2f5697d8f69537037503c81b989be17eeb694dbb2d3fdfd5418c9a71c8ec6
+    entrypoint: ["chown", "65532:65532", "/var/lib/iroh-relay/certs"]
+    user: "0:0"
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    network_mode: none
+    volumes:
+      - certs:/var/lib/iroh-relay/certs
+    restart: "no"
 
 volumes:
   certs:
