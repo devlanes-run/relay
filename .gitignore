@@ -1,0 +1,16 @@
+# Let's Encrypt account and certificate cache (cached_account_*, cached_cert_*).
+# The certificate file holds its private key.
+certs/
+cached_account_*
+cached_cert_*
+# Keys and certificates made for a local run.
+*.pem
+*.key
+*.crt
+# Picks the config and holds per-server values.
+.env
+.env.*
+!.env.example
+# Style packages that `vale sync` downloads
+.vale/styles/
+.DS_Store
