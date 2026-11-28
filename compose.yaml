@@ -1,0 +1,29 @@
+# Runs one relay. RELAY_CONFIG picks its config file: config.toml (relay.devlanes.run) when
+# unset, config.relay-2.toml on the second server (see .env.example).
+services:
+  relay:
+    # n0's image for the iroh-relay 1.5.0 release, built from the release's musl binaries.
+    # The digest is the multi-arch index (linux/amd64 and linux/arm64). Keep the version
+    # equal to the iroh version devlanes pins.
+    image: n0computer/iroh-relay:v1.5.0@sha256:50a2f5697d8f69537037503c81b989be17eeb694dbb2d3fdfd5418c9a71c8ec6
+    command: ["--config-path", "/etc/iroh-relay/config.toml"]
+    # QUIC address discovery answers with the source address the relay sees. Host
+    # networking keeps it the client's own; published ports can replace it with a Docker
+    # address, for example for IPv6 clients when the Docker network has no IPv6. It also
+    # keeps metrics_bind_addr (127.0.0.1:9090) on the server's own loopback.
+    network_mode: host
+    volumes:
+      - ./${RELAY_CONFIG:-config.toml}:/etc/iroh-relay/config.toml:ro
+      # cert_dir: the ACME account key and the certificate with its private key.
+      - certs:/var/lib/iroh-relay/certs
+    restart: unless-stopped
+    # Logs hold client IP addresses and endpoint IDs when something fails, so they are
+    # capped instead of kept forever.
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  certs:
