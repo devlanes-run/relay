@@ -1,0 +1,8 @@
+version: 2
+# The relay image stays out: its version follows the iroh version devlanes pins, so it moves
+# by hand (README, "Updating the relay").
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

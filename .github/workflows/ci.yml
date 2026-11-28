@@ -1,0 +1,118 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Runs the binary from the image compose.yaml pins, so the configs are checked against
+  # exactly what a server runs.
+  relay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check compose.yaml for every instance
+        run: |
+          set -euo pipefail
+          for file in instances/*.env; do
+            docker compose --env-file "$file" config --quiet
+            docker compose --env-file "$file" config | grep -F "$(sed -n 's/^RELAY_HOSTNAME=//p' "$file")/"
+          done
+      - name: Copy iroh-relay out of the pinned image
+        run: |
+          set -euo pipefail
+          image=$(docker compose --env-file instances/relay1.env config --images | sort -u)
+          docker pull --quiet "$image"
+          id=$(docker create "$image")
+          docker cp "$id:/iroh-relay" "$RUNNER_TEMP/iroh-relay"
+          docker rm "$id"
+          "$RUNNER_TEMP/iroh-relay" --version
+      - run: scripts/check.sh "$RUNNER_TEMP/iroh-relay"
+
+  # Starts compose.yaml as a server would, with the host sysctl from host/, and checks the
+  # restrictions on the running process. Let's Encrypt is pointed at a closed local port, so
+  # no certificate is requested.
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Apply the host settings
+        run: |
+          sudo cp host/60-iroh-relay.conf /etc/sysctl.d/
+          sudo sysctl --system > /dev/null
+          sysctl net.ipv4.ip_unprivileged_port_start
+      - name: Start the relay
+        run: |
+          cp instances/relay1.env .env
+          cat > compose.ci.yaml <<'EOF'
+          services:
+            relay:
+              environment:
+                IROH_RELAY_ACME_URL: https://127.0.0.1:9/directory
+          EOF
+          docker compose -f compose.yaml -f compose.ci.yaml up --detach --wait --wait-timeout 90
+      - run: scripts/check-container.sh
+      - name: Relay log
+        if: ${{ !cancelled() }}
+        run: docker compose logs
+
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install actionlint
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          set -euo pipefail
+          archive=$RUNNER_TEMP/actionlint.tar.gz
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://github.com/rhysd/actionlint/releases/download/v$ACTIONLINT_VERSION/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "$ACTIONLINT_SHA256  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - run: actionlint
+      - run: git ls-files -z '*.sh' | xargs -0 shellcheck
+
+  # Prose checks on every tracked Markdown file. .vale.ini lists the style packages, which
+  # `vale sync` downloads, and the files it skips.
+  prose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Vale
+        env:
+          VALE_VERSION: 3.28.1
+          VALE_SHA256: 068954ad869ebec24b8dec6ebcd1cbb1fd5f5a83e966a35baedfae8b2cdc093a
+        run: |
+          set -euo pipefail
+          archive=$RUNNER_TEMP/vale.tar.gz
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://github.com/vale-cli/vale/releases/download/v$VALE_VERSION/vale_${VALE_VERSION}_Linux_64-bit.tar.gz"
+          echo "$VALE_SHA256  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" vale
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - run: vale sync
+      - run: git ls-files -z '*.md' | xargs -0 vale --output=line
