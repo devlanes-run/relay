@@ -1,0 +1,54 @@
+# iroh-relay 1.5.0 config for relay.devlanes.run.
+#
+# Every key is read by the Config struct in iroh-relay-1.5.0/src/main.rs. The relay ignores
+# keys it does not know, so a misspelt key is silently dropped: scripts/check.sh refuses
+# any key outside that struct. config.relay-2.toml must stay identical apart from `hostname`.
+
+# Forwards datagrams between endpoints. The relay has to stay on: endpoints that have no
+# direct path yet send the QUIC handshake and the hole punching messages through it.
+enable_relay = true
+
+# Plain HTTP on port 80. With [tls] set, this port only answers iroh's captive portal check
+# (GET /generate_204); everything else is served over HTTPS.
+http_bind_addr = "[::]:80"
+
+# Lets iroh learn each endpoint's public address and port over QUIC (UDP 7842 by default,
+# set below). Needs [tls], whose certificate the QUIC server reuses.
+enable_quic_addr_discovery = true
+
+# Anyone may connect. Endpoints authenticate with their key, and the rate limit below keeps
+# the relay useless for carrying real data.
+access = "everyone"
+
+# Prometheus metrics, on loopback only, so they are read from the server itself.
+enable_metrics = true
+metrics_bind_addr = "127.0.0.1:9090"
+
+[tls]
+# The relay URL (https://relay.devlanes.run) and Let's Encrypt's TLS-ALPN-01 challenge both
+# use this port, so Let's Encrypt needs nothing on port 80.
+https_bind_addr = "[::]:443"
+# QUIC address discovery. iroh clients probe UDP 7842 on every relay in their list and
+# cannot be told another port through a plain relay URL.
+quic_bind_addr = "[::]:7842"
+# The name in the relay URL. Let's Encrypt issues the certificate for it, so it must resolve
+# straight to this server.
+hostname = "relay.devlanes.run"
+cert_mode = "LetsEncrypt"
+# The production directory. Staging certificates are not trusted by iroh clients.
+prod_tls = true
+# PLACEHOLDER: replace with the address Let's Encrypt should write to about this
+# certificate. The relay adds the mailto: prefix itself.
+contact = "owner@example.invalid"
+# Writable directory for the ACME account and the certificate (with its private key).
+# Without it the relay uses its working directory, which is / in the upstream image.
+cert_dir = "/var/lib/iroh-relay/certs"
+
+# Caps what each connection may send into the relay. Hole punching and the handshake fit
+# in the burst; sustained relayed data is held at 16 KiB/s. Throttling slows the sender
+# down and drops nothing.
+[limits.client.rx]
+bytes_per_second = 16384
+# Set explicitly: the default burst (a tenth of the rate) delayed the switch to a direct
+# path by about 200 ms in local measurements, and 16 KiB or more removed that delay.
+max_burst_bytes = 65536

@@ -1,0 +1,25 @@
+# iroh-relay 1.5.0 config for relay-2.devlanes.run, the second relay.
+#
+# The relay reads one file and has no includes, so this repeats config.toml. config.toml
+# explains each value. scripts/check.sh fails when the two differ in more than `hostname`.
+
+enable_relay = true
+http_bind_addr = "[::]:80"
+enable_quic_addr_discovery = true
+access = "everyone"
+enable_metrics = true
+metrics_bind_addr = "127.0.0.1:9090"
+
+[tls]
+https_bind_addr = "[::]:443"
+quic_bind_addr = "[::]:7842"
+hostname = "relay-2.devlanes.run"
+cert_mode = "LetsEncrypt"
+prod_tls = true
+# PLACEHOLDER: replace, as in config.toml.
+contact = "owner@example.invalid"
+cert_dir = "/var/lib/iroh-relay/certs"
+
+[limits.client.rx]
+bytes_per_second = 16384
+max_burst_bytes = 65536
