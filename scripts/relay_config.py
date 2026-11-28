@@ -1,12 +1,12 @@
-"""Checks the relay configs and writes variants of them for local runs.
+"""Checks config.toml and writes the variants scripts/check.sh runs.
 
 Usage:
-  relay_config.py keys CONFIG...
-      Refuses keys iroh-relay 1.5.0 does not read, and a second config that differs from
-      the first in anything but [tls] hostname.
-  relay_config.py local CONFIG DIR (acme | manual) [HOST]
-      Prints CONFIG with every socket on HOST (default 127.0.0.1) and a high port, and
-      cert_dir in DIR. `manual` also swaps Let's Encrypt for DIR/cert.pem and DIR/key.pem.
+  relay_config.py keys CONFIG
+      Refuses keys iroh-relay 1.5.0 does not read.
+  relay_config.py local CONFIG HOSTNAME DIR (acme | manual) [HOST]
+      Prints CONFIG with HOSTNAME in place of @RELAY_HOSTNAME@, every socket on HOST
+      (default 127.0.0.1) and a high port, and cert_dir in DIR. `manual` swaps Let's Encrypt
+      for DIR/cert.pem and DIR/key.pem.
 """
 
 import re
@@ -14,7 +14,7 @@ import sys
 import tomllib
 
 # The fields of Config, TlsConfig, Limits, PerClientRateLimitConfig and RateLimitConfig in
-# iroh-relay-1.5.0/src/main.rs. Update them with the pinned version.
+# iroh-relay-1.5.0/src/main.rs. The relay ignores any other key without a warning.
 KEYS = {
     (): {
         "enable_relay",
@@ -52,11 +52,6 @@ LOCAL_PORTS = {
 }
 
 
-def load(path: str) -> dict:
-    with open(path, "rb") as f:
-        return tomllib.load(f)
-
-
 def unknown_keys(table: dict, path: tuple = ()) -> list[str]:
     """Returns the dotted names of keys the relay would ignore."""
     found = []
@@ -69,25 +64,18 @@ def unknown_keys(table: dict, path: tuple = ()) -> list[str]:
     return found
 
 
-def check_keys(paths: list[str]) -> int:
-    """Prints every problem in the configs and returns the exit code."""
-    configs = [load(p) for p in paths]
-    problems = [f"{p}: unknown key {k}" for p, c in zip(paths, configs) for k in unknown_keys(c)]
-    first = configs[0]
-    for path, config in zip(paths[1:], configs[1:]):
-        if {**config, "tls": {**config["tls"], "hostname": None}} != {
-            **first,
-            "tls": {**first["tls"], "hostname": None},
-        }:
-            problems.append(f"{path}: differs from {paths[0]} in more than [tls] hostname")
-    for problem in problems:
-        print(problem, file=sys.stderr)
-    return 1 if problems else 0
+def check_keys(path: str) -> int:
+    """Prints every key the relay would ignore and returns the exit code."""
+    with open(path, "rb") as f:
+        found = unknown_keys(tomllib.load(f))
+    for key in found:
+        print(f"{path}: unknown key {key}", file=sys.stderr)
+    return 1 if found else 0
 
 
-def local(path: str, directory: str, mode: str, host: str) -> int:
+def local(path: str, hostname: str, directory: str, mode: str, host: str) -> int:
     """Prints the config rewritten for a local run."""
-    text = open(path, encoding="utf-8").read()
+    text = open(path, encoding="utf-8").read().replace("@RELAY_HOSTNAME@", hostname)
     for key, port in LOCAL_PORTS.items():
         bind = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
         text = re.sub(rf'^{key} = ".*"$', f'{key} = "{bind}"', text, flags=re.M)
@@ -105,10 +93,11 @@ def local(path: str, directory: str, mode: str, host: str) -> int:
 
 
 def main(args: list[str]) -> int:
-    if len(args) >= 2 and args[0] == "keys":
-        return check_keys(args[1:])
-    if len(args) in (4, 5) and args[0] == "local" and args[3] in ("acme", "manual"):
-        return local(args[1], args[2], args[3], args[4] if len(args) == 5 else "127.0.0.1")
+    if len(args) == 2 and args[0] == "keys":
+        return check_keys(args[1])
+    if len(args) in (5, 6) and args[0] == "local" and args[4] in ("acme", "manual"):
+        host = args[5] if len(args) == 6 else "127.0.0.1"
+        return local(args[1], args[2], args[3], args[4], host)
     print(__doc__, file=sys.stderr)
     return 2
 

@@ -1,5 +1,5 @@
-# One relay per server. RELAY_CONFIG picks the config: config.toml (relay.devlanes.run) when
-# unset, config.relay-2.toml on the second server (see .env.example).
+# One relay per server. .env, a copy of the server's file in instances/, sets
+# RELAY_HOSTNAME; everything else is shared.
 #
 # Needs net.ipv4.ip_unprivileged_port_start=80 on the host (host/60-iroh-relay.conf), so the
 # relay binds 80 and 443 without any capability.
@@ -8,7 +8,15 @@ services:
     # n0's image for iroh-relay 1.5.0: Alpine with the release's musl binary at /iroh-relay.
     # The digest is the multi-arch index; the tag alone could be moved.
     image: n0computer/iroh-relay:v1.5.0@sha256:50a2f5697d8f69537037503c81b989be17eeb694dbb2d3fdfd5418c9a71c8ec6
-    command: ["--config-path", "/etc/iroh-relay/config.toml"]
+    # The relay reads its host name only from the config file, so the shared config gets it
+    # here, on the tmpfs below, at every start.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        sed 's/@RELAY_HOSTNAME@/${RELAY_HOSTNAME:?copy instances/<name>.env to .env}/'
+        /etc/iroh-relay/config.toml > /tmp/config.toml
+        && exec /iroh-relay --config-path /tmp/config.toml
     # QUIC address discovery tells each client the source address the relay sees. Published
     # ports can replace that address with a Docker one (the userland proxy does for IPv6 on
     # an IPv4-only bridge), so the relay shares the host's network stack instead.
@@ -17,11 +25,13 @@ services:
     user: "65532:65532"
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    # The relay writes only to cert_dir.
+    # The relay writes only to cert_dir; the entrypoint writes the config to /tmp.
     read_only: true
+    tmpfs:
+      - /tmp:size=1m,mode=1777,noexec,nosuid,nodev
     volumes:
       - type: bind
-        source: ./${RELAY_CONFIG:-config.toml}
+        source: ./config.toml
         target: /etc/iroh-relay/config.toml
         read_only: true
       - certs:/var/lib/iroh-relay/certs

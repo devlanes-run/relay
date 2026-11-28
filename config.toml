@@ -1,54 +1,51 @@
-# iroh-relay 1.5.0 config for relay.devlanes.run.
+# iroh-relay 1.5.0 config, shared by every relay instance.
 #
-# Every key is read by the Config struct in iroh-relay-1.5.0/src/main.rs. The relay ignores
-# keys it does not know, so a misspelt key is silently dropped: scripts/check.sh refuses
-# any key outside that struct. config.relay-2.toml must stay identical apart from `hostname`.
+# The relay has no environment substitution, so compose.yaml replaces @RELAY_HOSTNAME@
+# with the instance's name from .env when the container starts. Every key is a field of
+# Config in iroh-relay-1.5.0/src/main.rs; the relay drops unknown keys without a warning,
+# which is why scripts/check.sh refuses them.
 
-# Forwards datagrams between endpoints. The relay has to stay on: endpoints that have no
-# direct path yet send the QUIC handshake and the hole punching messages through it.
+# Endpoints without a direct path send the QUIC handshake and hole punching messages
+# through the relay.
 enable_relay = true
 
-# Plain HTTP on port 80. With [tls] set, this port only answers iroh's captive portal check
-# (GET /generate_204); everything else is served over HTTPS.
+# With [tls] set, this port only answers iroh's captive portal check (GET /generate_204).
 http_bind_addr = "[::]:80"
 
-# Lets iroh learn each endpoint's public address and port over QUIC (UDP 7842 by default,
-# set below). Needs [tls], whose certificate the QUIC server reuses.
+# Tells each endpoint the public address and port the relay sees for it. Needs [tls],
+# whose certificate the QUIC server reuses.
 enable_quic_addr_discovery = true
 
-# Anyone may connect. Endpoints authenticate with their key, and the rate limit below keeps
-# the relay useless for carrying real data.
+# Endpoints prove their key when they connect, and the rate limit keeps the relay useless
+# for carrying data, so nobody needs to be turned away.
 access = "everyone"
 
-# Prometheus metrics, on loopback only, so they are read from the server itself.
+# Loopback only: read from the server itself.
 enable_metrics = true
 metrics_bind_addr = "127.0.0.1:9090"
 
 [tls]
-# The relay URL (https://relay.devlanes.run) and Let's Encrypt's TLS-ALPN-01 challenge both
-# use this port, so Let's Encrypt needs nothing on port 80.
+# The relay URL and Let's Encrypt's TLS-ALPN-01 challenge both use 443, so the challenge
+# needs nothing on port 80.
 https_bind_addr = "[::]:443"
-# QUIC address discovery. iroh clients probe UDP 7842 on every relay in their list and
-# cannot be told another port through a plain relay URL.
+# iroh probes UDP 7842 on every relay in its list. A relay URL cannot name another port.
 quic_bind_addr = "[::]:7842"
-# The name in the relay URL. Let's Encrypt issues the certificate for it, so it must resolve
-# straight to this server.
-hostname = "relay.devlanes.run"
+# The certificate's name, which must resolve straight to this server.
+hostname = "@RELAY_HOSTNAME@"
 cert_mode = "LetsEncrypt"
-# The production directory. Staging certificates are not trusted by iroh clients.
+# iroh clients do not trust Let's Encrypt's staging certificates.
 prod_tls = true
-# PLACEHOLDER: replace with the address Let's Encrypt should write to about this
-# certificate. The relay adds the mailto: prefix itself.
+# PLACEHOLDER: replace with the address Let's Encrypt writes to about expiring or revoked
+# certificates. The relay adds the mailto: prefix.
 contact = "owner@example.invalid"
-# Writable directory for the ACME account and the certificate (with its private key).
-# Without it the relay uses its working directory, which is / in the upstream image.
+# The ACME account key and the certificate with its private key. Without this the relay
+# writes to its working directory, / in the image.
 cert_dir = "/var/lib/iroh-relay/certs"
 
-# Caps what each connection may send into the relay. Hole punching and the handshake fit
-# in the burst; sustained relayed data is held at 16 KiB/s. Throttling slows the sender
-# down and drops nothing.
+# Each connection may send 16 KiB/s into the relay after a 64 KiB burst. Hole punching fits
+# in the burst; real traffic does not fit in the rate. Throttling drops nothing.
 [limits.client.rx]
 bytes_per_second = 16384
-# Set explicitly: the default burst (a tenth of the rate) delayed the switch to a direct
-# path by about 200 ms in local measurements, and 16 KiB or more removed that delay.
+# The default burst, a tenth of the rate, delayed the switch to a direct path by about
+# 200 ms in local measurements. 16 KiB or more removed the delay.
 max_burst_bytes = 65536

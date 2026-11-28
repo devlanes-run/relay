@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 # Usage: scripts/check.sh IROH_RELAY_BINARY
 #
-# Checks config.toml and config.relay-2.toml against the iroh-relay binary they are written
-# for, without Let's Encrypt and without root: every key is one the relay reads, the relay
-# starts with the production config (its ACME directory pointed at a closed local port), and
-# a copy with a self-signed certificate serves HTTP, QUIC address discovery and metrics.
+# Checks config.toml against the iroh-relay binary it is written for, without Let's Encrypt
+# and without root: every key is one the relay reads, the relay starts with the config of
+# each instance in instances/ (its ACME directory pointed at a closed local port), and a
+# copy with a self-signed certificate serves HTTP, QUIC address discovery and metrics.
 set -euo pipefail
 
-CONFIGS=(config.toml config.relay-2.toml)
 HTTP=127.0.0.1:13340
 HTTPS=127.0.0.1:13443
 QUIC_PORT=17842
@@ -28,11 +27,16 @@ parse_args() {
 }
 
 check_keys() {
-  log "keys and the second config"
-  python3 scripts/relay_config.py keys "${CONFIGS[@]}"
+  log "config.toml has only keys the relay reads"
+  python3 scripts/relay_config.py keys config.toml
 }
 
-# Wait until $1 answers curl with the remaining arguments, or the relay exits.
+# Prints RELAY_HOSTNAME from an instance file.
+instance_hostname() {
+  sed -n 's/^RELAY_HOSTNAME=//p' "$1"
+}
+
+# Waits until $1 answers curl with the remaining arguments, or the relay exits.
 wait_for() {
   local url=$1
   shift
@@ -63,13 +67,16 @@ check_metrics_and_quic() {
   ss -Huln "sport = :$QUIC_PORT" | grep -q . || die "nothing listens on UDP $QUIC_PORT"
 }
 
-# The production config, with Let's Encrypt's directory replaced by a closed local port, so
+# Each instance's config with Let's Encrypt's directory replaced by a closed local port, so
 # the relay builds its ACME client and starts without contacting anyone.
-check_production() {
-  local config
-  for config in "${CONFIGS[@]}"; do
-    log "$config starts with Let's Encrypt"
-    python3 scripts/relay_config.py local "$config" "$WORK" acme >"$WORK/acme.toml"
+check_instances() {
+  local file hostname
+  for file in instances/*.env; do
+    hostname=$(instance_hostname "$file")
+    [ -n "$hostname" ] || die "$file sets no RELAY_HOSTNAME"
+    log "$hostname starts with Let's Encrypt"
+    python3 scripts/relay_config.py local config.toml "$hostname" "$WORK" acme >"$WORK/acme.toml"
+    grep -q "^hostname = \"$hostname\"$" "$WORK/acme.toml" || die "no hostname in the config"
     IROH_RELAY_ACME_URL=https://127.0.0.1:9/directory start_relay -c "$WORK/acme.toml"
     wait_for "http://$HTTP/generate_204" -H 'X-Iroh-Challenge: ts_check'
     curl -fsS -D - -o /dev/null -H 'X-Iroh-Challenge: ts_check' "http://$HTTP/generate_204" |
@@ -87,7 +94,7 @@ check_manual() {
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
     -subj /CN=localhost -addext subjectAltName=DNS:localhost \
     -keyout "$WORK/key.pem" -out "$WORK/cert.pem" 2>/dev/null
-  python3 scripts/relay_config.py local config.toml "$WORK" manual >"$WORK/manual.toml"
+  python3 scripts/relay_config.py local config.toml localhost "$WORK" manual >"$WORK/manual.toml"
   start_relay --dev -c "$WORK/manual.toml"
   wait_for "http://$HTTP/healthz"
   curl -fsS "http://$HTTP/healthz" | grep -q '"status":"ok"' || die "/healthz is not ok"
@@ -111,7 +118,7 @@ check_quic_handshake() {
 main() {
   parse_args "$@"
   check_keys
-  check_production
+  check_instances
   check_manual
   log "ok: $("$RELAY" --version)"
 }

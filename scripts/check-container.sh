@@ -53,6 +53,11 @@ check_container() {
   docker compose exec -T relay sh -c 'touch /probe 2>/dev/null' &&
     die "the root filesystem is writable"
   log "root filesystem refuses writes"
+  local hostname
+  hostname=$(sed -n 's/^RELAY_HOSTNAME=//p' .env)
+  docker compose exec -T relay grep -qx "hostname = \"$hostname\"" /tmp/config.toml ||
+    die "the running config does not name $hostname"
+  log "running config names $hostname"
   docker compose exec -T relay ls -ln /var/lib/iroh-relay/certs | grep -q ' 65532 .*cached_account_' ||
     die "no ACME account file owned by 65532 in the certificate volume"
   log "certificate volume written by 65532"
