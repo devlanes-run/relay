@@ -44,10 +44,11 @@ check_process() {
 
 check_container() {
   local f='{{.HostConfig.ReadonlyRootfs}} {{.HostConfig.Privileged}} {{.HostConfig.PidMode}}'
-  f+=' {{.HostConfig.IpcMode}} {{.HostConfig.NetworkMode}} {{len .HostConfig.Devices}}'
+  f+=' {{.HostConfig.IpcMode}} {{.HostConfig.NetworkMode}}'
+  f+=' {{if .HostConfig.Devices}}devices{{else}}no-devices{{end}}'
   f+=' {{.HostConfig.Memory}} {{.HostConfig.NanoCpus}} {{.HostConfig.PidsLimit}}'
   expect "read-only privileged pid ipc network devices memory cpus pids" \
-    "$(docker inspect -f "$f" "$ID")" "true false  private host 0 671088640 900000000 256"
+    "$(docker inspect -f "$f" "$ID")" "true false  private host no-devices 671088640 900000000 256"
   docker inspect -f '{{range .Mounts}}{{.Source}} {{end}}' "$ID" | grep -q docker.sock &&
     die "the Docker socket is mounted"
   docker compose exec -T relay sh -c 'touch /probe 2>/dev/null' &&
