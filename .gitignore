@@ -7,8 +7,6 @@ cached_cert_*
 *.pem
 *.key
 *.crt
-# Each server's copy of its file in instances/.
+# Each server's copy of .env.example.
 .env
-# Style packages that `vale sync` downloads
-.vale/styles/
 .DS_Store

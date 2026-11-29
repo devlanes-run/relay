@@ -1,5 +1,5 @@
-# One relay per server. .env, a copy of the server's file in instances/, sets
-# RELAY_HOSTNAME; everything else is shared.
+# One relay per server. .env, a copy of .env.example, sets RELAY_HOSTNAME; everything
+# else is shared.
 #
 # Needs net.ipv4.ip_unprivileged_port_start=80 on the host (host/60-iroh-relay.conf), so the
 # relay binds 80 and 443 without any capability.
@@ -14,7 +14,7 @@ services:
       - /bin/sh
       - -c
       - >-
-        sed 's/@RELAY_HOSTNAME@/${RELAY_HOSTNAME:?copy instances/<name>.env to .env}/'
+        sed 's/@RELAY_HOSTNAME@/${RELAY_HOSTNAME:?copy .env.example to .env and set it}/'
         /etc/iroh-relay/config.toml > /tmp/config.toml
         && exec /iroh-relay --config-path /tmp/config.toml
     # QUIC address discovery tells each client the source address the relay sees. Published

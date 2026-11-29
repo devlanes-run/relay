@@ -50,13 +50,13 @@ iroh tells whether a network changes its public port per destination, the usual 
 
 The relays share nothing at run time and never contact each other, so one can be down without the other noticing. Each server has its own certificate, ACME account and logs. While one relay is down, clients get no port comparison.
 
-To add `relay3`, add `instances/relay3.env` with its host name and deploy it like the others.
+To add a relay, deploy the same files on another server with its own host name and addresses.
 
 ## Deploy a relay
 
-For each server, here `relay1.devlanes.run`:
+For each server, here `relay.example.org`:
 
-1. Create a Linux server with a public IPv4 and IPv6 address and install Docker Engine with the Compose plugin. [HETZNER.md](HETZNER.md) has the provider-specific steps.
+1. Set up a Linux server with a public IPv4 and IPv6 address, and install Docker Engine with the Compose plugin.
 2. Open inbound 80/tcp, 443/tcp and 7842/udp to everyone and SSH to your own address, and close everything else, in the provider's firewall and on the host:
 
    ```sh
@@ -69,18 +69,18 @@ For each server, here `relay1.devlanes.run`:
    sudo ufw enable
    ```
 
-3. Point an A and an AAAA record for the host name at the server's addresses. On Cloudflare, set both to "DNS only": the zone's proxied wildcard record would otherwise answer for the name, and the proxy carries neither UDP nor the relay's own TLS. Wait until `dig +short relay1.devlanes.run A` prints the server's address.
+3. Point an A and an AAAA record for the host name at the server's addresses. The name must resolve straight to the server, not to a proxy or CDN, because a proxy carries neither UDP nor the relay's own TLS. Wait until `dig +short relay.example.org A` prints the server's address.
 4. On the server:
 
    ```sh
    git clone https://github.com/devlanes-run/relay
    cd relay
-   cp instances/relay1.env .env
+   cp .env.example .env
    sudo cp host/60-iroh-relay.conf /etc/sysctl.d/
    sudo sysctl --system
    ```
 
-5. Replace the placeholder `contact` in `config.toml` with the address Let's Encrypt should write to.
+5. Set `RELAY_HOSTNAME` in `.env` to the server's host name, and replace the placeholder `contact` in `config.toml` with the address Let's Encrypt should write to.
 6. Start it:
 
    ```sh
@@ -95,24 +95,24 @@ Port 80 answers iroh's captive portal check; Let's Encrypt validates on 443 (TLS
 
 ## Checks
 
-Replace the host name for the second relay.
+Replace `relay.example.org` with each relay's host name.
 
 ```sh
-curl -fsS https://relay1.devlanes.run/healthz
+curl -fsS https://relay.example.org/healthz
 # {"status":"ok","version":"1.5.0","git_hash":"unknown"}
 ```
 
 `curl` succeeds only with a valid certificate for that name.
 
 ```sh
-openssl s_client -quic -alpn /iroh-qad/0 -connect relay1.devlanes.run:7842 -servername relay1.devlanes.run </dev/null 2>&1 | grep -E '^(Verification|ALPN protocol)'
+openssl s_client -quic -alpn /iroh-qad/0 -connect relay.example.org:7842 -servername relay.example.org </dev/null 2>&1 | grep -E '^(Verification|ALPN protocol)'
 # Verification: OK
 # ALPN protocol: /iroh-qad/0
 ```
 
 This completes a QUIC handshake on UDP 7842 and needs OpenSSL 3.2 or later.
 
-To confirm the relay sees real client addresses, keep `openssl s_client -connect relay1.devlanes.run:443` open on your machine and run `ss -Htn state established '( sport = :443 )'` on the server: the peer address must be your network's public address. For UDP, run `sudo tcpdump -ni any -c 3 udp port 7842` on the server during the QUIC command above. The relay uses the host's sockets, so these are the addresses it reports.
+To confirm the relay sees real client addresses, keep `openssl s_client -connect relay.example.org:443` open on your machine and run `ss -Htn state established '( sport = :443 )'` on the server: the peer address must be your network's public address. For UDP, run `sudo tcpdump -ni any -c 3 udp port 7842` on the server during the QUIC command above. The relay uses the host's sockets, so these are the addresses it reports.
 
 Run the `curl` and `openssl` commands for both names from the same machine to check that it reaches both relays. On each server, `docker compose ps` shows the relay as healthy.
 
@@ -139,7 +139,7 @@ curl -s http://127.0.0.1:9090/metrics | grep -v '^#'
 
 ## Self-host a relay
 
-Copy this repository, put your host names in `instances/`, set `contact`, and deploy as above. Point devlanes at your relays with the `remote.relays` setting, a list of relay URLs such as `https://relay1.example.org`. For devlanes to tell whether a network changes ports per destination, list two relays on different IP addresses.
+Copy this repository and deploy each relay as above. Point devlanes at your relays with the `remote.relays` setting, a list of relay URLs such as `https://relay1.example.org`. For devlanes to tell whether a network changes ports per destination, list two relays on different IP addresses.
 
 ## Update the relay
 
