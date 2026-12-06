@@ -1,8 +1,21 @@
 version: 2
+
+# Runs daily and waits a week after a release before proposing it, so a yanked or
+# compromised version is usually gone first. The wait does not apply to security updates.
+# Patch updates share one pull request; minor and major updates get one each, so one that
+# breaks the build doesn't hold back the rest. The pull request limit is high enough that
+# it never holds updates back.
+#
 # The relay image stays out: its version follows the iroh version devlanes pins, so it moves
 # by hand (README, "Updating the relay").
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: daily
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 100
+    groups:
+      github-actions-patch:
+        update-types: [patch]
