@@ -143,7 +143,7 @@ Copy this repository and deploy each relay as above. Point devlanes at your rela
 
 ## Update the relay
 
-The relay's version follows the iroh version devlanes pins.
+The relay's version follows the iroh version devlanes pins. The iroh version workflow compares `compose.yaml` with `iroh-relay` in devlanes' `Cargo.lock` on every pull request and once a day, and fails once they differ.
 
 1. Find the tag `vX.Y.Z` on [Docker Hub](https://hub.docker.com/r/n0computer/iroh-relay/tags) and its index digest, and set both in `compose.yaml` for both services.
 2. Read `iroh-relay/src/main.rs` at that tag, update the key list in `scripts/relay_config.py`, and update the version in this README.
