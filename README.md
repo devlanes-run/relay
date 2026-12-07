@@ -10,7 +10,7 @@
 
 <p align="center" title="devlanes">
   <a href="https://devlanes.run" target="_blank" rel="noopener noreferrer">
-    <img src="https://devlanes.run/assets/banner.png" alt="devlanes: Sandboxes for your agents. localhost for you." />
+    <img src="https://devlanes.run/assets/banner.png" alt="devlanes: Run your stack anywhere. Open it on localhost." />
   </a>
 </p>
 
@@ -23,7 +23,7 @@
 
 <br />
 
-The config and Compose file that run [iroh-relay](https://github.com/n0-computer/iroh/tree/v1.5.0/iroh-relay) 1.5.0, unmodified, from n0's image, at `relay1.devlanes.run` and `relay2.devlanes.run`. The relays introduce two devlanes daemons to each other so they can connect directly, and a rate limit keeps them from carrying the daemons' traffic. Every instance runs the same files; only its host name differs.
+The config and Compose file that run [iroh-relay](https://github.com/n0-computer/iroh/tree/v1.5.0/iroh-relay) 1.5.0, unmodified, from n0's image, at `relay1.devlanes.run` and `relay2.devlanes.run`. The relays introduce two [devlanes](https://devlanes.run/) daemons to each other so they can connect directly, and a rate limit keeps them from carrying the daemons' traffic. Every instance runs the same files; only its host name differs.
 
 <br />
 
